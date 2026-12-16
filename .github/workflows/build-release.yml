@@ -1,12 +1,20 @@
 name: Build & Release Dark Matter IDE
 
 on:
+  # Cada plataforma publica solo al hacer merge (push) a su rama.
+  # La versión sale de darkmatterVersion en product.json (súbela antes del merge).
   push:
-    tags:
-      - 'v*'  # Trigger on version tags like v1.0.0, v1.1.0, etc.
+    branches:
+      - windows
+      - linux
+  workflow_dispatch:
 
 permissions:
   contents: write  # Needed to create releases
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
 
 jobs:
   # ============================================================
@@ -14,6 +22,7 @@ jobs:
   # ============================================================
   build-windows:
     runs-on: windows-2022
+    if: github.ref_name == 'windows'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -32,7 +41,7 @@ jobs:
         shell: pwsh
         run: |
           $product = Get-Content product.json -Raw | ConvertFrom-Json
-          $tagVersion = '${{ github.ref_name }}'.TrimStart('v')
+          $tagVersion = $product.darkmatterVersion
           # Keep version as 1.116.0 for extension compatibility
           $product | Add-Member -Force -Name 'darkmatterVersion' -Value $tagVersion -MemberType NoteProperty
           $product | Add-Member -Force -Name 'commit' -Value '${{ github.sha }}' -MemberType NoteProperty
@@ -104,6 +113,7 @@ jobs:
   # ============================================================
   build-linux:
     runs-on: ubuntu-22.04
+    if: github.ref_name == 'linux'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -120,8 +130,7 @@ jobs:
 
       - name: Stamp version and commit into product.json
         run: |
-          VERSION="${{ github.ref_name }}"
-          VERSION="${VERSION#v}"
+          VERSION=$(jq -r .darkmatterVersion product.json)
           COMMIT="${{ github.sha }}"
           DATE=$(date -u +"%Y-%m-%dT%H:%M:%S.000Z")
           tmp=$(mktemp)
@@ -181,15 +190,28 @@ jobs:
   # ============================================================
   release:
     needs: [build-windows, build-linux]
+    if: (github.ref_name == 'windows' || github.ref_name == 'linux') && !cancelled() && !contains(needs.*.result, 'failure')
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout product.json
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: product.json
+          sparse-checkout-cone-mode: false
+
+      - name: Read version
+        id: ver
+        run: echo "tag=v$(jq -r .darkmatterVersion product.json)" >> "$GITHUB_OUTPUT"
+
       - name: Download Windows ZIP artifact
+        if: github.ref_name == 'windows'
         uses: actions/download-artifact@v4
         with:
           name: DarkMatter-win32-x64
           path: ./release
 
       - name: Download Windows Installer artifact
+        if: github.ref_name == 'windows'
         uses: actions/download-artifact@v4
         with:
           name: DarkMatter-win32-x64-Setup
@@ -197,12 +219,14 @@ jobs:
         continue-on-error: true
 
       - name: Download Linux artifact
+        if: github.ref_name == 'linux'
         uses: actions/download-artifact@v4
         with:
           name: DarkMatter-linux-x64
           path: ./release
 
       - name: Download Linux .deb artifact
+        if: github.ref_name == 'linux'
         uses: actions/download-artifact@v4
         with:
           name: DarkMatter-linux-x64-deb
@@ -212,9 +236,11 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          name: Dark Matter IDE ${{ github.ref_name }}
+          tag_name: ${{ steps.ver.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Dark Matter IDE ${{ steps.ver.outputs.tag }}
           body: |
-            ## Dark Matter IDE ${{ github.ref_name }}
+            ## Dark Matter IDE ${{ steps.ver.outputs.tag }}
 
             **AI-Powered Code Editor with Built-in Local LLM Integration**
 
@@ -224,7 +250,7 @@ jobs:
             - 🐧 **Linux**: `DarkMatter-linux-x64.tar.gz` — Extract and run `./dark-matter`
             - 🐧 **Linux .deb**: `dark-matter_*.deb` — Install with `sudo dpkg -i`
 
-            ### What's New in ${{ github.ref_name }}
+            ### What's New in ${{ steps.ver.outputs.tag }}
             - **Unified OpenAI-compatible backend support** — Connect to Ollama, llama-server (llama.cpp), LM Studio, Jan, vLLM, or any `/v1/chat/completions`-compatible endpoint
             - **Fixed model name parsing** — Model tags with colons (e.g. `gemma3:4b`) are now handled correctly
             - **Fixed memory leak** — Cancellation token listeners are now properly disposed
@@ -237,8 +263,8 @@ jobs:
             - Launch Dark Matter and start chatting with AI!
 
             ### Version Info
-            - **Version**: ${{ github.ref_name }}
+            - **Version**: ${{ steps.ver.outputs.tag }}
             - **Commit**: ${{ github.sha }}
           files: ./release/*
           draft: false
-          prerelease: ${{ contains(github.ref_name, 'beta') || contains(github.ref_name, 'rc') }}
+          prerelease: ${{ contains(steps.ver.outputs.tag, 'beta') || contains(steps.ver.outputs.tag, 'rc') }}

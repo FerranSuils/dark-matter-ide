@@ -1,7 +1,25 @@
 name: chat-lib tests
 
 on:
+  push:
+    branches: [windows, macos]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'LICENSE*'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '**/*.png'
+      - '**/*.jpg'
+      - '**/*.svg'
   pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'LICENSE*'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '**/*.png'
+      - '**/*.jpg'
+      - '**/*.svg'
   workflow_dispatch:
 
 permissions:
@@ -19,7 +37,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # Linux en los PR; Windows y macOS solo al hacer merge a su rama de plataforma
+        os: ${{ fromJSON(github.ref_name == 'windows' && '["windows-latest"]' || github.ref_name == 'macos' && '["macos-latest"]' || '["ubuntu-latest"]') }}
 
     steps:
       - name: Checkout
