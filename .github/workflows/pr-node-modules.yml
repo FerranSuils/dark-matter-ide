@@ -4,8 +4,20 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'LICENSE*'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '**/*.png'
+      - '**/*.jpg'
+      - '**/*.svg'
 
 permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   compile:
@@ -159,6 +171,7 @@ jobs:
   macOS:
     name: macOS
     runs-on: macos-14-xlarge
+    if: github.ref_name == 'macos'
     env:
       NPM_ARCH: arm64
       VSCODE_ARCH: arm64
@@ -220,6 +233,7 @@ jobs:
   windows:
     name: Windows
     runs-on: [ self-hosted, 1ES.Pool=1es-vscode-oss-windows-2022-x64 ]
+    if: github.ref_name == 'windows'
     env:
       NPM_ARCH: x64
       VSCODE_ARCH: x64

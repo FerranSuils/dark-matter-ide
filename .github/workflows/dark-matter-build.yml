@@ -3,16 +3,19 @@ name: Dark Matter Build
 on:
   push:
     branches:
-      - master
-  pull_request:
-    branches:
-      - master
+      - windows
+      - linux
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-windows:
     name: Windows x64 Build
     runs-on: windows-2022
+    if: github.ref_name == 'windows'
 
     steps:
       - name: Checkout Code
@@ -68,6 +71,7 @@ jobs:
   build-linux:
     name: Linux x64 Build
     runs-on: ubuntu-22.04
+    if: github.ref_name == 'linux'
 
     steps:
       - name: Checkout Code
